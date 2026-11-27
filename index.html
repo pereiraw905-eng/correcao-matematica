@@ -105,8 +105,8 @@ function analyze(img){
   const best=ranked[0],second=ranked[1];
   let answer='',flag='';
   if(best.value<.43){flag='Em branco ou leitura incerta';}
-  else if(second.value>.43&&best.value-second.value<.18){flag='Possível marcação dupla ou rasura';}
-  else {answer=L[best.index];if(best.value<.58)flag='Conferir marcação';}
+  else if(second.value>.43&&best.value-second.value<.18){flag='Possível marcação dupla';}
+  else {answer=L[best.index];if(best.value<.58)flag='Conferir marcação';else if(second.value>.32)flag='Possível rasura apagada em outra alternativa; conferir';}
   out.push(answer);issues.push(flag);
  }
  return {out,issues};
