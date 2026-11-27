@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#173b63">
+<meta name="description" content="Correção de cartões-resposta e análise de desempenho por descritores de Matemática.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Correção de Provas – Matemática</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#202633;background:#f4f6f8}*{box-sizing:border-box}
+body{margin:0;padding-bottom:env(safe-area-inset-bottom)}header{background:#173b63;color:white;padding:22px max(18px,calc((100% - 1100px)/2))}
+header h1{margin:0 0 6px;font-size:24px}header p{margin:0;color:#dce8f5}
+main{max-width:1100px;margin:22px auto;padding:0 16px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+button,.tab{border:0;border-radius:8px;padding:10px 14px;background:#e1e8ef;color:#173b63;font-weight:700;cursor:pointer}
+button.primary,.tab.active{background:#176b48;color:white}button.danger{background:#a83232;color:white}
+.panel{background:white;border:1px solid #dce2e8;border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 2px 8px #172b3d0a}
+h2{font-size:19px;margin:0 0 14px}h3{font-size:15px;margin:18px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+label{display:block;font-size:13px;font-weight:700;margin-bottom:5px}input,select{width:100%;padding:10px;border:1px solid #cbd4dd;border-radius:7px;background:white}
+small,.muted{color:#647386}.muted{font-size:13px;line-height:1.5}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:9px 7px;border-bottom:1px solid #e5e9ed;text-align:left}th{background:#f2f5f8}
+.tablewrap{overflow:auto}.status{padding:10px;border-radius:8px;background:#eef5fb;margin:10px 0;font-size:13px}
+.good{color:#176b48;font-weight:700}.warn{color:#9b5b00;font-weight:700}.bad{color:#a83232;font-weight:700}
+.hidden{display:none!important}.question-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.qcard{border:1px solid #dce2e8;border-radius:8px;padding:9px}.qcard b{display:block;margin-bottom:6px}
+.pill{display:inline-block;border-radius:20px;padding:3px 8px;background:#edf1f5;font-size:11px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+canvas{max-width:100%;border:1px solid #dce2e8;border-radius:8px}
+@media(max-width:600px){header{padding:18px 16px}header h1{font-size:20px}main{margin:14px auto;padding:0 10px}.panel{padding:13px}.tabs button{flex:1;min-width:30%;font-size:12px;padding:10px 7px}input,select,button{font-size:16px}.grid{grid-template-columns:1fr}.question-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}\n@media print{header,.tabs,.no-print{display:none!important}body{background:white}.panel{box-shadow:none;break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><h1>Sistema de Correção – Matemática</h1><p>Leitura de cartão-resposta • análise por aluno e descritor • funciona localmente no navegador</p></header>
+<main>
+<div class="tabs no-print">
+<button class="tab active" data-tab="config">1. Configurar prova</button>
+<button class="tab" data-tab="scan">2. Ler cartões</button>
+<button class="tab" data-tab="results">3. Resultados</button>
+</div>
+
+<section id="config" class="view">
+<div class="panel">
+<h2>Configuração da avaliação</h2>
+<div class="grid">
+<div><label>Nome da avaliação</label><input id="examName" placeholder="Ex.: Avaliação diagnóstica – Matemática"></div>
+<div><label>Turma</label><input id="className" placeholder="Ex.: 1ª série A"></div>
+<div><label>Número de questões</label><select id="numQ"><option>10</option></select></div>
+</div>
+<h3>Gabarito e descritores</h3>
+<p class="muted">Informe a alternativa correta e o descritor avaliado em cada questão. Ex.: questão 1 = C; descritor = D078_M.</p>
+<div class="tablewrap"><table><thead><tr><th>Questão</th><th>Gabarito</th><th>Descritor</th></tr></thead><tbody id="keyRows"></tbody></table></div>
+<div class="actions"><button class="primary" id="saveConfig">Salvar configuração</button><span id="configMsg" class="muted"></span></div>
+</div>
+<div class="panel">
+<h2>Cadastro de alunos</h2>
+<p class="muted">Cadastre um aluno por linha. Use o mesmo nome que será escrito no cartão-resposta.</p>
+<textarea id="roster" rows="5" style="width:100%;padding:10px;border:1px solid #cbd4dd;border-radius:7px" placeholder="Ana Souza&#10;Bruno Lima&#10;Carla Santos"></textarea>
+<div class="actions"><button class="primary" id="saveRoster">Salvar lista de alunos</button><span id="rosterMsg" class="muted"></span></div>
+</div>
+</section>
+
+<section id="scan" class="view hidden">
+<div class="panel">
+<h2>Leitura do cartão-resposta</h2>
+<div class="status"><b>Importante:</b> esta primeira versão lê o cartão A4 criado para esta avaliação. Para melhor resultado, digitalize em posição reta, com a folha inteira visível, boa iluminação e sem perspectiva. Imagens inclinadas ou fotografadas em ângulo podem exigir conferência.</div>
+<div class="grid">
+<div><label>Nome do aluno (identificação manual)</label><input id="studentName" list="studentsList" placeholder="Digite ou selecione o aluno"><datalist id="studentsList"></datalist></div>
+<div><label>Imagem do cartão (JPG ou PNG)</label><input type="file" id="cardFile" accept="image/*" capture="environment"></div>
+</div>
+<div class="actions"><button class="primary" id="readCard">Analisar marcações</button><button id="clearScan">Limpar imagem</button></div>
+<div id="scanMsg" class="status hidden"></div>
+<div class="grid" style="align-items:start;margin-top:12px">
+<div><canvas id="preview" class="hidden"></canvas></div>
+<div><h3>Respostas identificadas</h3><div id="detected" class="question-grid"></div><p class="muted">O sistema sinaliza marcações em branco ou duplas. Confira visualmente antes de salvar.</p><button class="primary" id="saveResult" disabled>Salvar resultado deste aluno</button></div>
+</div>
+</div>
+</section>
+
+<section id="results" class="view hidden">
+<div class="panel">
+<h2>Resultados da avaliação</h2>
+<div class="actions no-print"><button class="primary" id="exportCsv">Exportar CSV (Excel)</button><button id="printReport">Imprimir relatório</button><button class="danger" id="clearResults">Apagar resultados</button></div>
+<div id="summary"></div>
+</div>
+<div class="panel"><h2>Desempenho por descritor</h2><div class="tablewrap" id="descriptorReport"></div></div>
+<div class="panel"><h2>Desempenho individual</h2><div class="tablewrap" id="studentReport"></div></div>
+</section>
+</main>
+<script>
+const letters=['A','B','C','D','E'];
+const $=id=>document.getElementById(id);
+let cfg=JSON.parse(localStorage.getItem('math_cfg')||'null')||{exam:'',cls:'',key:Array.from({length:10},()=>({answer:'',desc:''}))};
+let roster=JSON.parse(localStorage.getItem('math_roster')||'[]');
+let results=JSON.parse(localStorage.getItem('math_results')||'[]');
+let currentAnswers=[], currentFlags=[];
+function renderKey(){
+ $('examName').value=cfg.exam;$('className').value=cfg.cls;
+ $('keyRows').innerHTML=cfg.key.map((v,i)=>`<tr><td>${i+1}</td><td><select data-i="${i}" class="ans"><option value="">Selecione</option>${letters.map(x=>`<option ${v.answer===x?'selected':''}>${x}</option>`).join('')}</select></td><td><input data-i="${i}" class="desc" value="${esc(v.desc)}" placeholder="Ex.: D078_M"></td></tr>`).join('');
+ $('roster').value=roster.join('\n');$('studentsList').innerHTML=roster.map(n=>`<option value="${esc(n)}">`).join('');
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function persist(){localStorage.setItem('math_cfg',JSON.stringify(cfg));localStorage.setItem('math_roster',JSON.stringify(roster));localStorage.setItem('math_results',JSON.stringify(results));}
+renderKey();
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.view').forEach(x=>x.classList.add('hidden'));$(b.dataset.tab).classList.remove('hidden');if(b.dataset.tab==='results')renderReports();});
+$('saveConfig').onclick=()=>{cfg.exam=$('examName').value;cfg.cls=$('className').value;cfg.key=cfg.key.map((v,i)=>({answer:document.querySelector(`.ans[data-i="${i}"]`).value,desc:document.querySelector(`.desc[data-i="${i}"]`).value.trim()}));persist();$('configMsg').textContent='Configuração salva neste navegador.';};
+$('saveRoster').onclick=()=>{roster=$('roster').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);persist();renderKey();$('rosterMsg').textContent=`${roster.length} aluno(s) cadastrado(s).`;};
+$('cardFile').onchange=()=>{$('scanMsg').classList.add('hidden');$('saveResult').disabled=true;};
+$('clearScan').onclick=()=>{$('cardFile').value='';$('preview').classList.add('hidden');$('detected').innerHTML='';$('scanMsg').classList.add('hidden');$('saveResult').disabled=true;};
+function analyze(img){
+ const canvas=$('preview'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+ // Canonical A4 aspect ratio: card was designed for a full-page A4 scan.
+ canvas.width=800;canvas.height=Math.round(800*842/595);
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+ // Fit entire uploaded image to A4 canvas. This assumes the complete page is visible.
+ const scale=Math.min(canvas.width/img.width,canvas.height/img.height);
+ const w=img.width*scale,h=img.height*scale;
+ ctx.drawImage(img,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+ canvas.classList.remove('hidden');
+ const answers=[],flags=[];
+ // Bubble centers are derived from the supplied A4 PDF layout (points converted to normalized A4 coordinates).
+ const x0=(198.4/595)*canvas.width, dx=(62.36/595)*canvas.width;
+ const y0=((842-(842-112*72/25.4+0)) ); // overwritten below with exact first-row center
+ // PDF first row center: top = 842 - 112mm; row 1 is 12mm below top.
+ const firstY=842-(842-112*72/25.4-12*72/25.4);
+ const dy=(12*72/25.4)/842*canvas.height;
+ const yy0=firstY/842*canvas.height;
+ const imageData=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+ function darkness(cx,cy){
+   let sum=0,n=0;
+   // Sample a ring within the printed bubble; filled marks darken its interior.
+   for(let yy=-5;yy<=5;yy++)for(let xx=-5;xx<=5;xx++){
+     if(xx*xx+yy*yy>25)continue;
+     const x=Math.round(cx+xx),y=Math.round(cy+yy);
+     if(x<0||y<0||x>=canvas.width||y>=canvas.height)continue;
+     const k=(y*canvas.width+x)*4;
+     const lum=.299*imageData[k]+.587*imageData[k+1]+.114*imageData[k+2];
+     sum+=255-lum;n++;
+   }
+   return sum/(n*255);
+ }
+ for(let q=0;q<10;q++){
+   const vals=letters.map((_,j)=>darkness(x0+j*dx,yy0+q*dy));
+   const ranked=vals.map((v,j)=>({v,j})).sort((a,b)=>b.v-a.v);
+   // Empty bubbles typically retain only the thin printed outline; filled bubbles have substantially more dark interior.
+   const marked=ranked.filter(o=>o.v>0.22 && o.v-ranked[0].v<0.16);
+   let ans='',flag='';
+   if(ranked[0].v<0.22){flag='Em branco';}
+   else if(marked.length>1){flag='Possível dupla';}
+   else {ans=letters[ranked[0].j];if(ranked[0].v<0.30)flag='Conferir';}
+   answers.push(ans);flags.push(flag);
+ }
+ return {answers,flags};
+}
+$('readCard').onclick=()=>{
+ const file=$('cardFile').files[0];if(!file){alert('Selecione a imagem do cartão.');return;}
+ const img=new Image();img.onload=()=>{
+   const r=analyze(img);currentAnswers=r.answers;currentFlags=r.flags;
+   $('detected').innerHTML=r.answers.map((a,i)=>`<div class="qcard"><b>Questão ${i+1}</b><select data-q="${i}"><option value="">${r.flags[i]||'Selecione'}</option>${letters.map(x=>`<option ${a===x?'selected':''}>${x}</option>`).join('')}</select><small>${r.flags[i]||'Leitura realizada'}</small></div>`).join('');
+   $('detected').querySelectorAll('select').forEach(s=>s.onchange=()=>currentAnswers[+s.dataset.q]=s.value);
+   const issues=r.flags.filter(Boolean).length;
+   $('scanMsg').classList.remove('hidden');$('scanMsg').innerHTML=issues?`<span class="warn">${issues} questão(ões) precisam de conferência.</span> Revise as respostas nos campos ao lado.`:'<span class="good">Leitura concluída.</span> Confira as respostas antes de salvar.';
+   $('saveResult').disabled=false;
+ };img.onerror=()=>alert('Não foi possível abrir a imagem.');img.src=URL.createObjectURL(file);
+};
+$('saveResult').onclick=()=>{
+ const name=$('studentName').value.trim();if(!name){alert('Informe o nome do aluno.');return;}
+ if(cfg.key.some(k=>!k.answer||!k.desc)){alert('Configure o gabarito e o descritor de todas as 10 questões antes de salvar.');return;}
+ const answers=currentAnswers.slice(0,10);if(answers.some(x=>!x)){if(!confirm('Há respostas em branco ou não identificadas. Deseja salvar assim?'))return;}
+ const score=answers.reduce((n,a,i)=>n+(a===cfg.key[i].answer?1:0),0);
+ results=results.filter(r=>r.name.toLowerCase()!==name.toLowerCase());
+ results.push({name,answers,score,date:new Date().toLocaleDateString('pt-BR')});persist();
+ $('scanMsg').innerHTML=`<span class="good">Resultado salvo:</span> ${esc(name)} — ${score}/10 acertos.`;
+ $('saveResult').disabled=true;
+};
+function renderReports(){
+ if(!results.length){$('summary').innerHTML='<p class="muted">Ainda não há resultados salvos.</p>';$('descriptorReport').innerHTML='';$('studentReport').innerHTML='';return;}
+ const total=results.reduce((s,r)=>s+r.score,0),max=results.length*10;
+ $('summary').innerHTML=`<div class="grid"><div class="status"><b>${esc(cfg.exam||'Avaliação')}</b><br>${esc(cfg.cls||'Turma não informada')}</div><div class="status"><b>${results.length}</b><br>alunos corrigidos</div><div class="status"><b>${(100*total/max).toFixed(1).replace('.',',')}%</b><br>aproveitamento geral</div></div>`;
+ const ds=[...new Set(cfg.key.map(k=>k.desc))];
+ $('descriptorReport').innerHTML='<table><thead><tr><th>Descritor</th><th>Questões</th><th>Acertos</th><th>Erros</th><th>Aproveitamento</th></tr></thead><tbody>'+ds.map(d=>{
+  const qs=cfg.key.map((k,i)=>k.desc===d?i:-1).filter(i=>i>=0),possible=qs.length*results.length;
+  const hit=results.reduce((s,r)=>s+qs.filter(i=>r.answers[i]===cfg.key[i].answer).length,0);
+  return `<tr><td>${esc(d)}</td><td>${qs.length}</td><td>${hit}</td><td>${possible-hit}</td><td><b>${(100*hit/possible).toFixed(1).replace('.',',')}%</b></td></tr>`;
+ }).join('')+'</tbody></table>';
+ $('studentReport').innerHTML='<table><thead><tr><th>Aluno</th><th>Acertos</th><th>Erros</th><th>Aproveitamento</th><th>Respostas</th></tr></thead><tbody>'+results.map(r=>`<tr><td>${esc(r.name)}</td><td>${r.score}</td><td>${10-r.score}</td><td>${(r.score*10)}%</td><td>${r.answers.map((a,i)=>`${i+1}:${a||'—'}`).join(' · ')}</td></tr>`).join('')+'</tbody></table>';
+}
+$('exportCsv').onclick=()=>{
+ const rows=[['Aluno',...Array.from({length:10},(_,i)=>`Q${i+1}`),'Acertos','Erros','Percentual']];
+ results.forEach(r=>rows.push([r.name,...r.answers,r.score,10-r.score,(r.score*10)+'%']));
+ const csv='\ufeff'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='resultados_matematica.csv';a.click();URL.revokeObjectURL(a.href);
+};
+$('printReport').onclick=()=>window.print();
+$('clearResults').onclick=()=>{if(confirm('Apagar todos os resultados desta avaliação?')){results=[];persist();renderReports();}};
+renderReports();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+}
+</script>
+</body></html>
