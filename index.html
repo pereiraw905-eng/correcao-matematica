@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#173b63">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Correção de Provas – Matemática</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#1f2937;font:16px Arial,sans-serif}
+header{background:#173b63;color:#fff;padding:18px}main{max-width:900px;margin:18px auto;padding:0 12px}
+.card{background:white;border:1px solid #dce3e9;border-radius:12px;padding:16px;margin-bottom:14px}
+h1{font-size:22px;margin:0 0 5px}h2{font-size:18px;margin:0 0 12px}h3{font-size:16px;margin:18px 0 8px}
+p,small{color:#607080;line-height:1.45}label{display:block;font-weight:bold;font-size:14px;margin:10px 0 5px}
+input,select,button{font-size:16px;padding:11px;border:1px solid #cbd5df;border-radius:8px;width:100%;background:white}
+button{background:#176b48;color:white;font-weight:bold;border:0;margin-top:10px;cursor:pointer}
+button.secondary{background:#e8eef3;color:#173b63}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.answers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.item{border:1px solid #dce3e9;border-radius:8px;padding:9px}
+.ok{color:#176b48;font-weight:bold}.warn{color:#a45c00;font-weight:bold}.muted{font-size:13px}.hide{display:none}
+canvas{width:100%;height:auto;border:1px solid #ddd;border-radius:8px;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border-bottom:1px solid #e5e9ed;text-align:left}
+.status{padding:10px;background:#f1f5f9;border-radius:8px;margin:10px 0}
+@media(max-width:520px){.grid{grid-template-columns:1fr}header{padding:16px}h1{font-size:20px}.card{padding:13px}}
+</style></head>
+<body>
+<header><h1>Correção de Provas – Matemática</h1><div>Leitura do cartão da escola • 10 questões • alternativas A–E</div></header>
+<main>
+<section class="card">
+<h2>1. Configurar gabarito e descritores</h2>
+<label>Nome da avaliação</label><input id="exam" placeholder="Avaliação de Matemática">
+<label>Turma</label><input id="class" placeholder="Ex.: 1ª série MCN">
+<div id="keys"></div><button id="saveConfig">Salvar gabarito</button><p class="muted" id="cfgMsg"></p>
+</section>
+<section class="card">
+<h2>2. Ler cartão-resposta</h2>
+<p>Fotografe a folha inteira, de frente e com boa iluminação. O leitor foi calibrado para o cartão da escola enviado: cabeçalho superior, dez linhas e alternativas A–E. A imagem pode ter pequena inclinação; marque a resposta para conferência quando houver rasura ou leitura duvidosa.</p>
+<label>Nome do aluno (transcreva o nome manuscrito)</label><input id="student" placeholder="Nome do aluno">
+<label>Fotografar ou escolher imagem</label><input id="photo" type="file" accept="image/*" capture="environment">
+<button id="read">Ler automaticamente as 10 questões</button>
+<div id="status" class="status muted">Aguardando fotografia.</div>
+<canvas id="preview" class="hide"></canvas>
+<h3>Respostas identificadas – confira antes de salvar</h3><div id="detected" class="answers"></div>
+<button id="saveResult" disabled>Salvar resultado do aluno</button>
+</section>
+<section class="card">
+<h2>3. Relatório da turma</h2><div id="report"><p>Nenhum resultado salvo ainda.</p></div>
+<button class="secondary" id="csv">Exportar CSV para Excel</button><button class="secondary" onclick="window.print()">Imprimir relatório</button>
+</section>
+</main>
+<script>
+const L=['A','B','C','D','E'];
+let config=JSON.parse(localStorage.getItem('cm_cfg')||'null')||{exam:'',cls:'',key:Array.from({length:10},()=>({a:'',d:''}))};
+let results=JSON.parse(localStorage.getItem('cm_results')||'[]'),answers=[],flags=[];
+const $=id=>document.getElementById(id);
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderKeys(){
+ $('exam').value=config.exam;$('class').value=config.cls;
+ $('keys').innerHTML='<table><tr><th>Questão</th><th>Gabarito</th><th>Descritor</th></tr>'+
+ config.key.map((k,i)=>'<tr><td>'+(i+1)+'</td><td><select id="a'+i+'"><option value="">—</option>'+
+ L.map(x=>'<option '+(k.a===x?'selected':'')+'>'+x+'</option>').join('')+
+ '</select></td><td><input id="d'+i+'" value="'+esc(k.d)+'" placeholder="Ex.: D078_M"></td></tr>').join('')+'</table>';
+}
+renderKeys();
+$('saveConfig').onclick=()=>{
+ config.exam=$('exam').value;config.cls=$('class').value;
+ config.key=config.key.map((k,i)=>({a:$('a'+i).value,d:$('d'+i).value.trim()}));
+ localStorage.setItem('cm_cfg',JSON.stringify(config));$('cfgMsg').textContent='Gabarito e descritores salvos neste aparelho.';
+ renderReport();
+};
+function analyze(img){
+ const can=$('preview'),ctx=can.getContext('2d',{willReadFrequently:true});
+ const scale=Math.min(1400/img.width,1800/img.height,1);
+ can.width=Math.round(img.width*scale);can.height=Math.round(img.height*scale);
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,can.width,can.height);
+ ctx.drawImage(img,0,0,can.width,can.height);can.classList.remove('hide');
+ const data=ctx.getImageData(0,0,can.width,can.height).data;
+ // Centros calibrados a partir do cartão real da escola. As colunas acompanham
+ // o pequeno afunilamento/perspectiva observado nas fotos de celular.
+ const xTop=[.419,.540,.660,.785,.906];
+ const xBottom=[.405,.529,.651,.777,.897];
+ const rowY=[.394,.437,.480,.523,.566,.609,.652,.695,.738,.781];
+ const radius=Math.max(5,Math.round(can.width*.0072));
+ function darkness(nx,ny){
+  const cx=Math.round(nx*can.width),cy=Math.round(ny*can.height);
+  let sum=0,n=0;
+  for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++){
+   if(dx*dx+dy*dy>radius*radius*.58)continue;
+   const xx=cx+dx,yy=cy+dy;
+   if(xx<0||yy<0||xx>=can.width||yy>=can.height)continue;
+   const p=(yy*can.width+xx)*4;
+   const lum=.299*data[p]+.587*data[p+1]+.114*data[p+2];
+   sum+=(255-lum)/255;n++;
+  }
+  return n?sum/n:0;
+ }
+ const out=[],issues=[];
+ for(let q=0;q<10;q++){
+  const t=q/9;
+  const values=L.map((letter,j)=>{
+   const x=xTop[j]+(xBottom[j]-xTop[j])*t;
+   const y=rowY[q]+(j-2)*.0007;
+   return darkness(x,y);
+  });
+  const ranked=values.map((value,index)=>({value,index})).sort((a,b)=>b.value-a.value);
+  const best=ranked[0],second=ranked[1];
+  let answer='',flag='';
+  if(best.value<.43){flag='Em branco ou leitura incerta';}
+  else if(second.value>.43&&best.value-second.value<.18){flag='Possível marcação dupla ou rasura';}
+  else {answer=L[best.index];if(best.value<.58)flag='Conferir marcação';}
+  out.push(answer);issues.push(flag);
+ }
+ return {out,issues};
+}
+$('read').onclick=()=>{
+ const file=$('photo').files[0];
+ if(!file){alert('Fotografe ou selecione o cartão.');return}
+ const img=new Image();
+ img.onload=()=>{
+  try{
+   const result=analyze(img);answers=result.out;flags=result.issues;
+   $('detected').innerHTML=answers.map((a,i)=>'<div class="item"><b>Questão '+(i+1)+'</b>'+
+    '<select data-i="'+i+'"><option value="">'+(flags[i]||'Selecione')+'</option>'+
+    L.map(x=>'<option '+(a===x?'selected':'')+'>'+x+'</option>').join('')+'</select>'+
+    '<small class="'+(flags[i]?'warn':'ok')+'">'+(flags[i]||'Leitura identificada')+'</small></div>').join('');
+   document.querySelectorAll('#detected select').forEach(s=>s.onchange=()=>{answers[+s.dataset.i]=s.value;});
+   const count=flags.filter(Boolean).length;
+   $('status').innerHTML=count?'<span class="warn">'+count+' questão(ões) precisam de conferência.</span> Revise as respostas acima.':'<span class="ok">Leitura concluída.</span> Confira as dez respostas antes de salvar.';
+   $('saveResult').disabled=false;
+  }catch(e){$('status').textContent='Não foi possível analisar a imagem. Tente fotografar a folha inteira, de frente e com mais luz.';console.error(e);}
+ };
+ img.onerror=()=>alert('Não foi possível abrir a imagem.');
+ img.src=URL.createObjectURL(file);
+};
+$('saveResult').onclick=()=>{
+ const name=$('student').value.trim();
+ if(!name){alert('Informe o nome do aluno.');return}
+ if(config.key.some(k=>!k.a||!k.d)){alert('Preencha o gabarito e o descritor das dez questões.');return}
+ if(answers.some(a=>!a)&&!confirm('Há respostas em branco ou não identificadas. Deseja salvar mesmo assim?'))return;
+ const score=answers.filter((a,i)=>a===config.key[i].a).length;
+ results=results.filter(x=>x.name.toLowerCase()!==name.toLowerCase());
+ results.push({name,answers:[...answers],score});
+ localStorage.setItem('cm_results',JSON.stringify(results));
+ $('status').innerHTML='<span class="ok">Salvo: '+esc(name)+' – '+score+'/10 acertos.</span>';
+ $('saveResult').disabled=true;renderReport();
+};
+function renderReport(){
+ if(!results.length){$('report').innerHTML='<p>Nenhum resultado salvo ainda.</p>';return}
+ let h='<p><b>'+esc(config.exam||'Avaliação')+'</b> – '+esc(config.cls||'Turma')+'</p><p>'+results.length+' alunos corrigidos</p>';
+ h+='<table><tr><th>Descritor</th><th>Acertos</th><th>Erros</th><th>%</th></tr>';
+ [...new Set(config.key.map(k=>k.d).filter(Boolean))].forEach(d=>{
+  const ix=config.key.map((k,i)=>k.d===d?i:-1).filter(i=>i>=0);
+  const hit=results.reduce((sum,r)=>sum+ix.filter(i=>r.answers[i]===config.key[i].a).length,0),total=ix.length*results.length;
+  h+='<tr><td>'+esc(d)+'</td><td>'+hit+'</td><td>'+ (total-hit)+'</td><td>'+(total?(100*hit/total).toFixed(1):0)+'%</td></tr>';
+ });
+ h+='</table><h3>Resultado individual</h3><table><tr><th>Aluno</th><th>Acertos</th><th>Erros</th><th>Respostas</th></tr>';
+ h+=results.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.score+'</td><td>'+(10-r.score)+'</td><td>'+r.answers.map((a,i)=>(i+1)+':'+(a||'—')).join(' ')+'</td></tr>').join('');
+ $('report').innerHTML=h+'</table>';
+}
+renderReport();
+$('csv').onclick=()=>{
+ const rows=[['Aluno',...Array.from({length:10},(_,i)=>'Q'+(i+1)),'Acertos','Erros'],...results.map(r=>[r.name,...r.answers,r.score,10-r.score])];
+ const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='resultados_matematica.csv';a.click();
+};
+if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script></body></html>
